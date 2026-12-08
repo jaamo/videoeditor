@@ -156,7 +156,7 @@ async function release(name: string, platforms: Platform[]) {
       log(`  ${got.url ?? got.id}${got.note ? ` (${got.note})` : ""}`);
     } catch (e) {
       failed.push(platform);
-      log(`  FAILED: ${(e as Error).message}`);
+      log(`  FAILED: ${(e as Error).message}${(e as Error).cause ? ` (${String((e as any).cause?.code ?? "")} ${(e as any).cause?.message ?? (e as Error).cause})` : ""}`);
     }
   }
   if (failed.length) {

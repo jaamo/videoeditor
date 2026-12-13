@@ -54,15 +54,46 @@ def tc_frames(tc, fps):
     nominal = round(fps)
     return ((h * 60 + mi) * 60 + s) * nominal + f
 
+def title_macro(it):
+    """The Kampiapina title macro (Title, Subheading, Show Subheading) of a text title on the timeline, or None."""
+    try:
+        if not it.GetFusionCompCount():
+            return None
+        comp = it.GetFusionCompByIndex(1)
+        for tool in (comp.GetToolList(False) or {}).values():
+            if tool.ID == "MacroOperator" and tool.GetInput("Input1") is not None:
+                return tool
+    except Exception:
+        pass
+    return None
+
+def set_title_text(it, title, subheading=None):
+    """Sets a text title's words: the macro's Title, and its Subheading shown when given. True when they took."""
+    m = title_macro(it)
+    if not m:
+        return False
+    m.SetInput("Input1", title)
+    m.SetInput("Input2", subheading or "")
+    m.SetInput("Input3", 1.0 if subheading else 0.0)
+    return m.GetInput("Input1") == title
+
 def item_dump(it):
     mpi = it.GetMediaPoolItem()
     g = it.GetColorGroup()
     props = it.GetProperties() or {}
-    return {
+    d = {
         "name": it.GetName(), "type": it.GetType(), "start": it.GetStart(), "end": it.GetEnd(), "duration": it.GetDuration(),
         "srcStart": it.GetSourceStartFrame(), "srcEnd": it.GetSourceEndFrame(), "media": mpi.GetName() if mpi else None,
         "group": g.GetName() if g else None, "zoom": props.get("ZoomX"), "rotation": props.get("RotationAngle"), "volumeDb": props.get("AudioVolume"), "enabled": it.GetClipEnabled(),
     }
+    if props.get("Pan") or props.get("Tilt"):
+        d["pan"], d["tilt"] = props.get("Pan"), props.get("Tilt")
+    m = title_macro(it)
+    if m:
+        d["text"] = m.GetInput("Input1")
+        if m.GetInput("Input3"):
+            d["subheading"] = m.GetInput("Input2")
+    return d
 
 def timeline_dump(tl):
     fps = float(tl.GetSetting("timelineFrameRate"))

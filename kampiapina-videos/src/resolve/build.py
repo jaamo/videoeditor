@@ -68,15 +68,15 @@ if abs(fps - B["fps"]) > 0.01:
     warnings.append(f"the timeline is {fps} fps, the plan {B['fps']}")
 for it in tl.GetItemListInTrack("video", 1) or []:
     tl.DeleteClips([it])
-while tl.GetTrackCount("video") < 3:
+while tl.GetTrackCount("video") < (4 if B.get("texts") else 3):
     tl.AddTrack("video")
 while tl.GetTrackCount("audio") < 3:
     tl.AddTrack("audio")
 while tl.GetTrackCount("audio") < 4:
     tl.AddTrack("audio")
-for i, n in ((1, "A-roll"), (2, "B-roll"), (3, "Titles")):
+for i, n in ((1, "A-roll"), (2, "B-roll"), (3, "Titles")) + (((4, "Text"),) if B.get("texts") else ()):
     tl.SetTrackName("video", i, n)
-for i, n in ((1, "Voice"), (2, "Music"), (3, "Beeps" if B.get("beeps") else "Jingle"), (4, "B-roll")):
+for i, n in ((1, "Voice"), (2, "B-roll"), (3, "Beeps" if B.get("beeps") else "Jingle"), (4, "Music")):
     tl.SetTrackName("audio", i, n)
 start = tl.GetStartFrame()
 
@@ -106,6 +106,7 @@ if missed:
 if shift:
     warnings.append(f"the pieces drifted {shift} frames from the plan by the end (clips at another frame rate): inserts and titles moved with them")
 groupless = set()
+voice_iso_missed = []
 def grade(item, key):
     g = next((m.get("group") for m in B["media"] if m["key"] == key), None)
     if not g:
@@ -132,25 +133,36 @@ for a, item in zip(B["aroll"], placed):
                 linked.SetProperties({"AudioVolume": float(a["db"])})
             except Exception:
                 pass
+    if B.get("voiceIsolation"):
+        # Resolve's AI voice isolation, on the sound item (reached through the picture's links).
+        for linked in item.GetLinkedItems() or []:
+            try:
+                if linked.GetVoiceIsolationState() is not None and not linked.SetVoiceIsolationState({"isEnabled": True, "amount": int(B["voiceIsolation"])}):
+                    voice_iso_missed.append(a["atF"])
+            except Exception:
+                pass
 
-# B-roll: the picture on video 2, its sound on audio 4 at the minimum volume, linked (the user brings it up where wanted).
+# B-roll: each insert as one clip, picture on video 2 and its sound on audio 2 (the same index), at the minimum volume (the user brings it up where wanted).
 if B["broll"]:
-    infos = [{"mediaPoolItem": items[b["key"]], "startFrame": b["inF"], "endFrame": b["outF"], "trackIndex": 2, "recordFrame": start + b["atF"] + shift_at(b["atF"]), "mediaType": 1} for b in B["broll"]]
+    infos = [{"mediaPoolItem": items[b["key"]], "startFrame": b["inF"], "endFrame": b["outF"], "trackIndex": 2, "recordFrame": start + b["atF"] + shift_at(b["atF"])} for b in B["broll"]]
     placed_b = mp.AppendToTimeline(infos) or []
     if len(placed_b) != len(infos):
         warnings.append(f"{len(placed_b)} of {len(infos)} inserts placed")
+    placed_b = [it for it in placed_b if it.GetTrackTypeAndIndex()[0] == "video"]
     for b, item in zip(B["broll"], placed_b):
         grade(item, b["key"])
         if b.get("rotation"):
             item.SetProperty("RotationAngle", b["rotation"])
         if b.get("zoom", 1) != 1:
             item.SetProperties({"ZoomX": b["zoom"], "ZoomY": b["zoom"]})
-        snd = mp.AppendToTimeline([{"mediaPoolItem": items[b["key"]], "startFrame": b["inF"], "endFrame": b["outF"], "trackIndex": 4, "recordFrame": item.GetStart(), "mediaType": 2}]) or []
+        if b.get("pan") or b.get("tilt"):
+            item.SetProperties({"Pan": float(b.get("pan", 0)), "Tilt": float(b.get("tilt", 0))})
+        snd = [x for x in (item.GetLinkedItems() or []) if x.GetTrackTypeAndIndex()[0] == "audio"]
         if snd:
-            snd[0].SetProperties({"AudioVolume": -100.0})
-            tl.SetClipsLinked([item, snd[0]], True)
+            for x in snd:
+                x.SetProperties({"AudioVolume": -100.0})
         else:
-            warnings.append(f"no sound placed for the insert at {round((item.GetStart() - start) / fps, 1)} s")
+            warnings.append(f"no sound with the insert at {round((item.GetStart() - start) / fps, 1)} s")
 
 # Beeps over the bleeped words: the beep file (imported into a Sound bin) on audio 3, as long as the silenced slice.
 if B.get("beeps"):
@@ -210,6 +222,22 @@ for t in B["titles"]:
     if t.get("end"):
         end_at, end_frames = at, int(got[0].GetDuration())
 
+# Text titles (the template's "Basic title": a Kampiapina title macro with a Title and a Subheading) on video 4, each with its words set.
+text_comps = {}
+for t in B.get("texts") or []:
+    if t["name"] not in text_comps:
+        text_comps[t["name"]] = find_clip(root, t["name"])
+    c = text_comps[t["name"]]
+    if not c:
+        warnings.append(f'no text title "{t["name"]}" in the media pool (the template has it in Brand/Titles): "{t["title"]}" left out')
+        continue
+    got = mp.AppendToTimeline([{"mediaPoolItem": c, "trackIndex": t["track"], "recordFrame": start + t["atF"] + shift_at(t["atF"])}]) or []
+    if not got:
+        warnings.append(f'the text title "{t["title"]}" at {round(t["atF"] / fps, 1)} s was not placed')
+        continue
+    if not set_title_text(got[0], t["title"], t.get("subheading")):
+        warnings.append(f'the text title at {round(t["atF"] / fps, 1)} s still says what the template says: "{t["title"]}" could not be set on it')
+
 # Music from before the main title to the end of the end title, faded.
 if music_item and B.get("music"):
     m = B["music"]
@@ -220,7 +248,7 @@ if music_item and B.get("music"):
         warnings.append(f"the music is {round(m['durationMs'] / 1000)} s, the video {round(total / fps)} s: it ends early")
     # An audio clip's own frames count at its rate (the project's, for a music file), not the timeline's.
     mfps = float(music_item.GetClipProperty("FPS") or fps)
-    got = mp.AppendToTimeline([{"mediaPoolItem": music_item, "startFrame": 0, "endFrame": round(min(need, have_frames) / fps * mfps), "trackIndex": 2, "recordFrame": start + m["atF"], "mediaType": 2}]) or []
+    got = mp.AppendToTimeline([{"mediaPoolItem": music_item, "startFrame": 0, "endFrame": round(min(need, have_frames) / fps * mfps), "trackIndex": 4, "recordFrame": start + m["atF"], "mediaType": 2}]) or []
     if got:
         got[0].SetProperties({"AudioVolume": m["db"]})
         got[0].SetFades({"FadeIn": m["fadeInF"], "FadeOut": m["fadeOutF"]})
@@ -229,6 +257,8 @@ if music_item and B.get("music"):
 
 if groupless:
     warnings.append(f"no colour group for {', '.join(sorted(groupless))}: the camera is unknown")
+if voice_iso_missed:
+    warnings.append(f"voice isolation could not be set on {len(voice_iso_missed)} voice clips (first at {round(voice_iso_missed[0] / fps, 1)} s)")
 d = timeline_dump(tl)
 # The timeline the user had open before comes back.
 if was_open and was_open.GetName() != name:

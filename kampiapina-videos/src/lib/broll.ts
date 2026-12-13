@@ -1,10 +1,10 @@
 // A b-roll pass over a timeline as it is (the user may have cut the A-roll by hand): every usable
 // section of the second camera goes on V2 where the A-roll piece shot at the same real moment
 // sits in the cut, in the first free slot, in ride order. V1 is never touched.
-import { zoomFor, type Source, type Summary } from "../project.ts";
+import { zoomFor, type Section, type Source, type Summary } from "../project.ts";
 
 /** A usable stretch of a b-roll file, as the analyzer lists them (analysis/broll-sections*.json). */
-export type BrollSection = { file: string; from: number; to: number; rotation?: number; what?: string; talk?: boolean };
+export type BrollSection = Section;
 /** One item of a timeline dump (tmp/timeline.json, from `mcp dump`). */
 export type DumpItem = { media: string | null; srcStart: number; srcEnd: number; atS: number; endS: number; name: string };
 export type Dump = { fps: number; tracks: Record<string, DumpItem[]> };

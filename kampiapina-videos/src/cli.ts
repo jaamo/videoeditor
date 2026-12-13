@@ -1,5 +1,5 @@
 // The work the agents hand off: exact or slow, so done by code, once.
-//   npm run video -- init <name> <source folder> [--project <Resolve project>]
+//   npm run video -- init <name> <source folder> --kind talk|ride [--project <Resolve project>]
 //   npm run video -- sort <name> [file=aroll|broll|skip …]   the dropped files: what they look like, then their roles
 //   npm run video -- analyze <name> [--force]   voice, silences, the transcript as text, a first guess, contact sheets
 //   npm run video -- frame <name> <file> <seconds> [x,y,w,h]
@@ -7,6 +7,7 @@
 //   npm run video -- sync <name> [<b-roll file> …]   two cameras: the clock offset between them from the sound, and which b-roll clips have talk the A-roll doesn't
 //   npm run video -- merge <name>               plan.part1.yaml … plan.partN.yaml (a long video planned in parts) into plan.yaml
 //   npm run video -- check <name> [--plan <file>]   the plan's problems (--plan: another file than plan.yaml: a part of it, or a short's plan)
+//   npm run video -- inserts <name> [--plan <file>]   every insert of the plan as sheets of its first and last frame (analysis/sheets/inserts-N.jpg), to look over before the build
 //   npm run video -- broll <name> [--max-len 10] [--gap 4] [--shift 240]   a b-roll pass on the timeline as it is (after mcp dump): the usable sections of analysis/broll-sections*.json placed on V2 by real time, as tmp/broll.json
 //   npm run video -- build <name> [--force]     the plan as tmp/build.json, and the Resolve script to run
 //   npm run video -- mcp <name> <ingest [--all]|build|dump|still|broll> [args…]   the Python to run through the Resolve MCP (--all: the b-roll transcribed too; broll: append tmp/broll.json on V2)
@@ -16,12 +17,12 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promi
 import path from "node:path";
 import YAML from "yaml";
 import { roughCut } from "./lib/rough-cut.ts";
-import { contactSheets, ffReport, fingerprint, levels, probe, shotAt, still } from "./lib/media.ts";
+import { contactSheets, ff, ffReport, fingerprint, levels, probe, shotAt, still } from "./lib/media.ts";
 import { corrNear, ENVELOPE_STEP, envelope, topLags, wordsMatch } from "./lib/sync.ts";
 import { placeBroll, type BrollSection, type Dump } from "./lib/broll.ts";
 import { makeVoice } from "./lib/voice.ts";
 import {
-  arollOf, buildOf, checkPlan, clock, clockOffsetMs, emptyFcpxml, offsetMs, footageFiles, GROUPS, localIso, LOUD_AT_CUT_DB, MAIN_TITLE, MUSIC, musicFile, paths, readJson, readYaml, seconds, segmentAt, stemOf, transcriptText, W, H,
+  arollOf, buildOf, checkPlan, VIDEO, clock, clockOffsetMs, emptyFcpxml, offsetMs, footageFiles, GROUPS, insertFromMs, localIso, LOUD_AT_CUT_DB, MAIN_TITLE, MUSIC, musicFile, paths, readJson, readYaml, seconds, segmentAt, stemOf, textAt, transcriptText, W, H,
   type Plan, type Role, type Settings, type Source, type Summary, type Time, type TitleAt,
 } from "./project.ts";
 import type { Word } from "./types.ts";
@@ -37,7 +38,7 @@ const rel = (f: string) => path.relative(process.cwd(), f);
 const s1 = (ms: number) => Math.round(ms / 100) / 10;
 const HERE = path.resolve("src", "resolve");
 
-const commands: Record<string, () => Promise<void>> = { init, sort, analyze, frame, level, sync, merge, check, build, broll, mcp };
+const commands: Record<string, () => Promise<void>> = { init, sort, analyze, frame, level, sync, merge, check, inserts, build, broll, mcp };
 if (!commands[cmd]) throw new Error(`Unknown command ${cmd}`);
 if (cmd !== "init" && !existsSync(p.settings)) throw new Error(`No project ${rel(p.dir)}: npm run video -- init ${name} <source folder>`);
 await commands[cmd]();
@@ -46,19 +47,25 @@ await commands[cmd]();
 
 async function init() {
   const source = rest.find((a) => !a.startsWith("--"));
-  if (!source || !existsSync(source)) throw new Error("Usage: npm run video -- init <name> <source folder> [--project <Resolve project>]  (the folder the footage was dropped in)");
+  if (!source || !existsSync(source)) throw new Error("Usage: npm run video -- init <name> <source folder> --kind talk|ride [--project <Resolve project>]  (the folder the footage was dropped in)");
+  const k = rest.indexOf("--kind");
+  const kind = k >= 0 ? rest[k + 1] : undefined;
+  if (kind !== "talk" && kind !== "ride") throw new Error("--kind talk (a talking head on a tripod, clear b-roll) or --kind ride (a ride talked to an action cam, a second camera): which rules the agents follow");
   if (existsSync(p.settings)) throw new Error(`${rel(p.settings)} is there already`);
   const at = rest.indexOf("--project");
   const project = at >= 0 ? rest[at + 1] : name;
   await mkdir(p.dir, { recursive: true });
-  const music = (await readdir(source)).filter((f) => MUSIC.test(f)).sort()[0];
-  const settings: Settings = { source: path.resolve(source), resolve: { project, timeline: name }, language: "fi", ...(music ? { music } : {}) };
+  // A sound file named like a video beside it (a DJI mic's .WAV sidecar) is the camera's, not music.
+  const dropped = await readdir(source);
+  const videoStems = new Set(dropped.filter((f) => VIDEO.test(f)).map((f) => f.replace(/\.[^.]+$/, "")));
+  const music = dropped.filter((f) => MUSIC.test(f) && !videoStems.has(f.replace(/\.[^.]+$/, ""))).sort()[0];
+  const settings: Settings = { kind, source: path.resolve(source), resolve: { project, timeline: name }, language: "fi", ...(music ? { music } : {}) };
   await writeFile(p.settings, `# ${name}: settings of the video (see /edit-video)\n${YAML.stringify(settings)}` +
-    "# musicDb: -18            # the music's level under the voice\n# titles: { main: \"Main title 2026 (merged)\", social: false }   # another composition than the template's, or false to leave one out\n# clocks: [{ match: \"1920x1080\", offset: \"+14:23:00\" }]   # a camera whose clock is off (npm run video -- sync finds it)\n");
+    "# musicDb: -18            # the music's level under the voice\n# voiceIsolation: 30      # Resolve's AI voice isolation on every voice clip, 0-100\n# titles: { main: \"Main title 2026 (merged)\", social: false }   # another composition than the template's, or false to leave one out\n# clocks: [{ match: \"1920x1080\", offset: \"+14:23:00\" }]   # a camera whose clock is off (npm run video -- sync finds it)\n");
   const q = paths(name);
   await mkdir(q.dir, { recursive: true });
   await copyFile(q.settings, q.settingsCopy);
-  log(`${rel(p.settings)}: footage from ${source}${music ? `, music ${music}` : ", no music found there"}; Resolve project "${project}"; the analysis and plans go to ${q.dir}`);
+  log(`${rel(p.settings)}: a ${kind} video, footage from ${source}${music ? `, music ${music}` : ", no music found there"}; Resolve project "${project}"; the analysis and plans go to ${q.dir}`);
   log(`Then: npm run -s video -- sort ${name}`);
 }
 
@@ -427,8 +434,10 @@ async function check() {
   const { summary, plan, words } = await loadPlan();
   const level: Record<string, (ms: number) => number> = {};
   for (const key of Object.keys(summary.aroll)) if (existsSync(p.voice(stemOf(key)))) level[key] = await levels(p.voice(stemOf(key)));
-  const problems = checkPlan(plan, summary, words, level);
+  const sections = await loadSections();
+  const problems = checkPlan(plan, summary, words, level, sections);
   for (const x of problems) log(`${x.level === "error" ? "ERROR  " : "warning"} ${x.where}: ${x.what}`);
+  if (sections) log(`(inserts checked against ${sections.length} b-roll sections of the analyzer, ${sections.filter((c) => c.whole).length} whole shots)`);
   if (!problems.some((x) => x.level === "error")) {
     let at = 0;
     for (const [i, s] of plan.segments.entries()) {
@@ -446,6 +455,7 @@ async function check() {
     };
     if (plan.titles?.main != null) log(`  main title in the pause at ${cutAt(plan.titles.main)} of the cut (the talk stops ${MAIN_TITLE.pictureTo - MAIN_TITLE.pictureFrom} s for it)`);
     if (plan.titles?.end != null) log(`  end title from ${cutAt(plan.titles.end)}, over the sign-off`);
+    for (const t of plan.texts ?? []) log(`  text "${t.title}"${t.subheading ? ` / ${t.subheading}` : ""} at ${cutAt(textAt(t))} of the cut`);
     log(`\n${plan.segments.length} segments, cut ${clock(at)}`);
   }
   if (problems.some((x) => x.level === "error")) process.exit(1);
@@ -474,7 +484,7 @@ async function build() {
   const out = buildFile();
   await writeFile(b.fcpxml, emptyFcpxml(b.timeline, b.fps, b.width, b.height));
   await writeFile(out, JSON.stringify(b, null, 1));
-  log(`${rel(out)}: timeline "${b.timeline}" ${b.width}×${b.height}, ${b.aroll.length} A-roll pieces, ${b.broll.length} inserts, ${b.beeps ? `${b.beeps.items.length} beeps, ` : ""}${b.main ? "the main title, " : ""}${b.titles.length} titles, ${clock((b.lengthF / b.fps) * 1000)}${b.music ? ", music" : ""}`);
+  log(`${rel(out)}: timeline "${b.timeline}" ${b.width}×${b.height}, ${b.aroll.length} A-roll pieces, ${b.broll.length} inserts, ${b.beeps ? `${b.beeps.items.length} beeps, ` : ""}${b.main ? "the main title, " : ""}${b.titles.length} titles, ${b.texts.length ? `${b.texts.length} text titles, ` : ""}${clock((b.lengthF / b.fps) * 1000)}${b.music ? ", music" : ""}`);
   log(`\nNow run this through the Resolve MCP (run_script_unsafe, timeout 60):\n`);
   log(bootstrap("build", { build: out, force: rest.includes("--force") }));
 }
@@ -493,10 +503,8 @@ async function broll() {
   const dumpFile = path.join(p.tmp, "timeline.json");
   if (!existsSync(dumpFile)) throw new Error(`No ${rel(dumpFile)}: run npm run video -- mcp ${name} dump first (the timeline as it is now)`);
   const dump = await readJson<Dump>(dumpFile);
-  const files = [path.join(p.analysis, "broll-sections.json"), ...(await readdir(p.analysis)).filter((f) => /^broll-sections\.part\d+\.json$/.test(f)).sort().map((f) => path.join(p.analysis, f))].filter((f) => existsSync(f));
-  if (!files.length) throw new Error(`No ${rel(path.join(p.analysis, "broll-sections.json"))} (or broll-sections.partN.json): the analyzer lists the usable sections of the b-roll first`);
-  const sections: BrollSection[] = [];
-  for (const f of files) sections.push(...(await readJson<BrollSection[]>(f)));
+  const sections = await loadSections();
+  if (!sections) throw new Error(`No ${rel(path.join(p.analysis, "broll-sections.json"))} (or broll-sections.partN.json): the analyzer lists the usable sections of the b-roll first`);
   const { placed, skipped, twice, order, cutEndS } = placeBroll(dump, summary, sections, { maxLen: num("--max-len", 10), gap: num("--gap", 4), maxShift: num("--shift", 240), keepTalk: rest.includes("--talk") });
   const groupOf = (key: string) => (summary.broll[key] ?? summary.aroll[key])?.group;
   await mkdir(p.tmp, { recursive: true });
@@ -585,10 +593,95 @@ async function loadSettings(): Promise<Settings> {
 
 async function saveSettings(s: Settings) {
   const old = existsSync(p.settings) ? await readFile(p.settings, "utf8") : "";
-  const head = old.split("\n").filter((l) => l.startsWith("#") && !/^#\s*(musicDb|titles|clocks)/.test(l)).join("\n");
-  const tail = old.split("\n").filter((l) => /^#\s*(musicDb|titles|clocks)/.test(l)).join("\n");
+  const head = old.split("\n").filter((l) => l.startsWith("#") && !/^#\s*(musicDb|voiceIsolation|titles|clocks)/.test(l)).join("\n");
+  const tail = old.split("\n").filter((l) => /^#\s*(musicDb|voiceIsolation|titles|clocks)/.test(l)).join("\n");
   await writeFile(p.settings, `${head ? `${head}\n` : ""}${YAML.stringify(s)}${tail ? `${tail}\n` : ""}`);
   if (existsSync(path.dirname(p.settingsCopy))) await copyFile(p.settings, p.settingsCopy);
+}
+
+/** The analyzer's usable b-roll sections (analysis/broll-sections.json and/or broll-sections.partN.json), or nothing when none are written. */
+async function loadSections(): Promise<BrollSection[] | undefined> {
+  if (!existsSync(p.analysis)) return undefined;
+  const files = [path.join(p.analysis, "broll-sections.json"), ...(await readdir(p.analysis)).filter((f) => /^broll-sections\.part\d+\.json$/.test(f)).sort().map((f) => path.join(p.analysis, f))].filter((f) => existsSync(f));
+  if (!files.length) return undefined;
+  const sections: BrollSection[] = [];
+  for (const f of files) sections.push(...(await readJson<BrollSection[]>(f)));
+  return sections;
+}
+
+// --- inserts ---------------------------------------------------------------------------
+
+/**
+ * Every insert of the plan on sheets, numbered, each as its first and last frame with its
+ * place in the cut, file, stretch and why: the whole b-roll of the cut at a glance, to look
+ * over (the user knows their footage) before the build. analysis/sheets/inserts-N.jpg and
+ * inserts.txt (the same list as text).
+ */
+async function inserts() {
+  const { summary, plan } = await loadPlan();
+  const gapMs = Math.round((MAIN_TITLE.pictureTo - MAIN_TITLE.pictureFrom) * 1000);
+  const mainHit = plan.titles?.main != null ? segmentAt(plan, summary, plan.titles.main) : undefined;
+  const tmp = path.join(p.tmp, planFile() === p.plan ? "inserts" : `inserts-${path.basename(planFile()).replace(/\.ya?ml$/, "")}`);
+  await rm(tmp, { recursive: true, force: true });
+  await mkdir(tmp, { recursive: true });
+  await mkdir(p.sheets, { recursive: true });
+  type Row = { n: number; cutMs: number; file: string; fromS: number; toS: number; lenS: number; whole: boolean; rotation: number; why: string };
+  const rows: Row[] = [];
+  let acc = 0;
+  for (const [i, s] of plan.segments.entries()) {
+    const main = arollOf(s, summary);
+    const from = Math.round(seconds(s.from) * 1000);
+    const to = Math.round(seconds(s.to) * 1000);
+    for (const x of [...(s.inserts ?? [])].sort((a, b) => seconds(a.at) - seconds(b.at))) {
+      const src = summary.broll[x.file];
+      if (!main || !src) continue;
+      const at = Math.round(seconds(x.at) * 1000);
+      const len = Math.round(seconds(x.until) * 1000) - at;
+      let inFrom: number;
+      try {
+        inFrom = insertFromMs(x, src, main, at);
+      } catch {
+        continue;
+      }
+      const cutMs = acc + (at - from) + (mainHit && (i > mainHit.i || (i === mainHit.i && at >= mainHit.ms)) ? gapMs : 0);
+      rows.push({ n: rows.length + 1, cutMs, file: x.file, fromS: inFrom / 1000, toS: (inFrom + len) / 1000, lenS: len / 1000, whole: !!x.whole, rotation: x.rotation ?? 0, why: x.why ?? "" });
+    }
+    acc += to - from;
+  }
+  if (!rows.length) {
+    log("no inserts in the plan");
+    return;
+  }
+  const lines = [`${rows.length} inserts of ${rel(planFile())}, in the cut's order; each tile: the first and the last frame. Times: of the cut, then of the b-roll file.`];
+  for (const r of rows) {
+    const src = summary.broll[r.file];
+    const a = path.join(tmp, `a-${String(r.n).padStart(3, "0")}.jpg`);
+    const b = path.join(tmp, `b-${String(r.n).padStart(3, "0")}.jpg`);
+    const out = path.join(tmp, `ins-${String(r.n).padStart(3, "0")}.jpg`);
+    await still(src.file, Math.round(r.fromS * 1000), a, { width: 480 });
+    await still(src.file, Math.max(0, Math.round(r.toS * 1000) - 80), b, { width: 480 });
+    const label = `#${r.n}  ${clock(r.cutMs)}  ${r.file.replace(/\.[^.]+$/, "")}  ${r.fromS.toFixed(1)}-${r.toS.toFixed(1)}s  ${r.lenS.toFixed(1)}s${r.whole ? "  WHOLE" : ""}${r.rotation ? `  rot ${r.rotation}` : ""}`;
+    const labelFile = path.join(tmp, `label-${r.n}.txt`);
+    await writeFile(labelFile, label);
+    // A ±90° or 180° shot is shown turned as the build turns it, so it is judged upright.
+    const turn = r.rotation === 180 ? "transpose=1,transpose=1" : r.rotation === 90 || r.rotation === -270 ? "transpose=1" : r.rotation === -90 || r.rotation === 270 ? "transpose=2" : "null";
+    const text = `drawtext=textfile='${labelFile.replace(/'/g, "\\'")}':x=8:y=8:fontsize=20:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=6`;
+    try {
+      await ff(["-v", "error", "-y", "-i", a, "-i", b, "-filter_complex", `[0]${turn}[a];[1]${turn}[b];[a][b]hstack=inputs=2,${text}`, "-q:v", "4", out]);
+    } catch {
+      await ff(["-v", "error", "-y", "-i", a, "-i", b, "-filter_complex", `[0]${turn}[a];[1]${turn}[b];[a][b]hstack=inputs=2`, "-q:v", "4", out]);
+    }
+    lines.push(`#${String(r.n).padStart(2)}  sheet ${Math.ceil(r.n / 12)}  ${clock(r.cutMs).padStart(7)}  ${r.file}  ${r.fromS.toFixed(2)}–${r.toS.toFixed(2)} s (${r.lenS.toFixed(1)} s)${r.whole ? " whole" : ""}${r.rotation ? ` rotation ${r.rotation}` : ""}  ${r.why}`);
+  }
+  // Twelve to a sheet, two columns of six, numbered down the columns' rows left to right. Another plan than plan.yaml (a part, a short) gets its own set.
+  const base = planFile() === p.plan ? "inserts" : `inserts-${path.basename(planFile()).replace(/\.ya?ml$/, "")}`;
+  const mine = new RegExp(`^${base}-\\d+\\.jpg$`);
+  for (const f of await readdir(p.sheets)) if (mine.test(f)) await rm(path.join(p.sheets, f));
+  await ff(["-v", "error", "-y", "-framerate", "1", "-start_number", "1", "-i", path.join(tmp, "ins-%03d.jpg"), "-vf", "scale=960:-2,tile=2x6:padding=6:color=black", "-q:v", "4", path.join(p.sheets, `${base}-%d.jpg`)]);
+  const sheets = (await readdir(p.sheets)).filter((f) => mine.test(f)).sort((x, y) => Number(x.match(/(\d+)\.jpg$/)![1]) - Number(y.match(/(\d+)\.jpg$/)![1]));
+  lines.push("", `sheets: ${sheets.map((f) => rel(path.join(p.sheets, f))).join(", ")} (12 a sheet, left to right, top to bottom)`);
+  await writeFile(path.join(p.sheets, `${base}.txt`), `${lines.join("\n")}\n`);
+  log(lines.join("\n"));
 }
 
 async function loadPlan() {

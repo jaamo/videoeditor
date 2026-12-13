@@ -22,7 +22,9 @@ export const MUSIC = /\.(mp3|wav|m4a|aac|flac|aif|aiff)$/i;
 /** A camera's colour group in the Resolve project (made from the Kampiapina template). */
 export const GROUPS: Record<Camera, string> = { Lumix: "Lumix", DJI: "DJI", GoPro: "GoPro" };
 /** The brand titles in the template's Brand/Titles bin: the main title (a timeline), the overlays and the end title (Fusion compositions). */
-export const TITLES = { main: "Main title 2026 (merged)", social: "Social links", musicBy: "Music by Kampiapina", end: "End title" };
+export const TITLES = { main: "Main title 2026 (merged)", social: "Social links", musicBy: "Music by Kampiapina", end: "End title", text: "Basic title" };
+/** A text title (the template's "Basic title", a Kampiapina title macro with a Title and a Subheading) runs this long: two of them need this much room on their track. */
+export const TEXT_TITLE_S = 6.5;
 /**
  * The main title, as it's always cut: the talk stops after the intro says what the video is
  * about, the title's picture plays (its drawn part, seconds of the title's own timeline;
@@ -51,6 +53,8 @@ export function rotationFor(s: { rotation?: number }): number {
 export const BEEP = path.resolve("assets", "beep.wav");
 /** A punch-in past this is soft from 4K on full HD. */
 const MAX_ZOOM = 1.6;
+/** An insert zoomed to a detail (a screen recording) past this shows pixels. */
+const MAX_INSERT_ZOOM = 3;
 /**
  * A 16:9 picture turned ±90° stands as a pillar in a 16:9 frame; this zoom (the frame's aspect)
  * makes its width fill the frame, the middle of the tall picture showing.
@@ -119,6 +123,8 @@ export type Role = "aroll" | "broll" | "skip";
 export type Time = number | string;
 
 export type Settings = {
+  /** The kind of video, which rules file the agents follow: talk (a talking head on a tripod, clear b-roll: talk.md) or ride (a ride talked to an action cam, a second camera: ride.md). */
+  kind?: "talk" | "ride";
   /** The folder the footage was dropped in: its videos, or a footage/ folder in it, and the music. */
   source: string;
   resolve?: { project?: string; timeline?: string };
@@ -127,6 +133,8 @@ export type Settings = {
   music?: string;
   /** Its level, dB (default -18). */
   musicDb?: number;
+  /** Resolve's AI voice isolation on every voice clip (the A-roll's sound), 0–100; off when absent. */
+  voiceIsolation?: number;
   /** The brand titles: another composition's name than the template's, or false to leave one out. Where they go is the plan's and the rules'. */
   titles?: Partial<Record<keyof typeof TITLES, string | false>>;
   /** What each dropped file is, by name. */
@@ -159,8 +167,36 @@ export type Insert = {
   until: Time;
   /** Seconds into the insert's own file. Default 0. */
   from?: Time;
+  /**
+   * The stretch of the b-roll shot at the same moment as the talk at `at` (the cameras' clocks
+   * aligned by project.yaml's `clocks`): `from` is worked out, not given. A screen recording
+   * made beside the talk.
+   */
+  sync?: boolean;
   /** Degrees to turn the picture on the timeline (180 when this stretch is upside down). */
   rotation?: number;
+  /** Zoom the picture to a detail (1 as shot, up to 3): a screen recording's window or a corner. No animation. */
+  zoom?: number;
+  /** The point of the picture (the file's own pixels, as `frame <file> <s>` shows it) the zoom centres on; kept where the picture still fills the frame. */
+  focus?: [number, number];
+  /** Or the crop's move by hand: timeline pixels, right / up. */
+  pan?: number;
+  tilt?: number;
+  /**
+   * A whole shot (a fly-by: the user rides into the frame and out of it, or back to the camera):
+   * used from its first frame to its last, however long; `until` may run past the segment's end,
+   * the insert then goes on over the following pieces for (until − at) seconds of the cut.
+   */
+  whole?: boolean;
+  why?: string;
+};
+/** A text title over the talk: a domain or a name as it is first said. Seconds of the A-roll file, inside a kept segment. */
+export type TextTitle = {
+  file?: string;
+  at: Time;
+  /** The title's words (the macro's Title), and the small line under it (Subheading), if any. */
+  title: string;
+  subheading?: string;
   why?: string;
 };
 export type PlanSegment = {
@@ -190,6 +226,8 @@ export type Plan = {
   /** The timeline's name in Resolve; default: the project's (project.yaml `resolve.timeline`, or the name). A short names its own. */
   timeline?: string;
   beeps?: Beep[];
+  /** Text titles (the template's "Basic title") over the talk, on video track 4. */
+  texts?: TextTitle[];
   segments: PlanSegment[];
   /**
    * Where the titles go, seconds of the A-roll (of the segment the time falls in): `main` the
@@ -254,7 +292,8 @@ export function clockOffsetMs(settings: Settings, s: { key: string; width: numbe
 /** A moment as the camera clocks and the real time of a source, as ISO local strings (no zone). */
 export function localIso(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  const ms = d.getMilliseconds();
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${ms ? `.${String(ms).padStart(3, "0")}` : ""}`;
 }
 
 export const clock = (ms: number) => {
@@ -267,6 +306,36 @@ export function arollOf(seg: PlanSegment, summary: Summary): Source | undefined 
   const keys = Object.keys(summary.aroll);
   if (seg.file) return summary.aroll[seg.file];
   return keys.length === 1 ? summary.aroll[keys[0]] : undefined;
+}
+
+/** A text title's moment as a TitleAt. */
+export const textAt = (t: TextTitle): TitleAt => (t.file ? { file: t.file, at: t.at } : t.at);
+
+/**
+ * Where an insert starts in its own file, ms: `from`, or, synced, the moment of the b-roll
+ * shot at the same real time as the talk at `atMs` (both files' `realAt` from summary.json).
+ */
+export function insertFromMs(x: Insert, src: Source, main: Source, atMs: number): number {
+  if (!x.sync) return msOf(x.from ?? 0);
+  if (x.from != null) throw new Error("sync and from together: a synced insert's from is worked out from the files' times");
+  if (!main.realAt || !src.realAt) throw new Error(`sync needs both files' times, and ${[main, src].filter((s) => !s.realAt).map((s) => s.key).join(" and ")} has none (a time stamp in the name or a creation_time tag; project.yaml's clocks align the cameras)`);
+  return new Date(main.realAt).getTime() + atMs - new Date(src.realAt).getTime();
+}
+
+/**
+ * The pan and tilt (timeline pixels, right / up) that bring a point of a picture (its own
+ * pixels) to the middle of the frame once the picture is fitted to the frame and zoomed, held
+ * back where the picture would otherwise leave an edge of the frame bare.
+ */
+export function panTiltFor(focus: [number, number], src: { width: number; height: number }, zoom: number, frame: { w: number; h: number } = { w: W, h: H }): { pan: number; tilt: number; clamped: boolean } {
+  const s = Math.min(frame.w / src.width, frame.h / src.height);
+  const pan = (src.width / 2 - focus[0]) * s * zoom;
+  const tilt = (focus[1] - src.height / 2) * s * zoom;
+  const maxPan = Math.max(0, (src.width * s * zoom - frame.w) / 2);
+  const maxTilt = Math.max(0, (src.height * s * zoom - frame.h) / 2);
+  const cp = Math.max(-maxPan, Math.min(maxPan, pan));
+  const ct = Math.max(-maxTilt, Math.min(maxTilt, tilt));
+  return { pan: Math.round(cp), tilt: Math.round(ct), clamped: Math.abs(cp - pan) > 1 || Math.abs(ct - tilt) > 1 };
 }
 
 /** The segment a moment of the A-roll falls in (the first one that holds it), or nothing. */
@@ -291,7 +360,10 @@ export type Problem = { level: "error" | "warning"; where: string; what: string 
 export const LOUD_AT_CUT_DB = -38;
 
 /** What's wrong with a plan, before it's built in Resolve. */
-export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Word[]>, level?: Record<string, (ms: number) => number>): Problem[] {
+/** A usable stretch of a b-roll file, as the analyzer lists them (analysis/broll-sections*.json); `whole`: a fly-by, used from its first frame to its last. */
+export type Section = { file: string; from: number; to: number; rotation?: number; what?: string; talk?: boolean; whole?: boolean };
+
+export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Word[]>, level?: Record<string, (ms: number) => number>, sections?: Section[]): Problem[] {
   const out: Problem[] = [];
   const err = (where: string, what: string) => out.push({ level: "error", where, what });
   const warn = (where: string, what: string) => out.push({ level: "warning", where, what });
@@ -306,6 +378,8 @@ export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Wo
   const realMs = (s: Source, ms: number) => (s.realAt ? new Date(s.realAt).getTime() : s.key === lastIns?.key ? 0 : NaN) + ms;
   let lengthMs = 0;
   let prev: { key: string; to: number; zoom: number; coveredEnd: boolean } | undefined;
+  // An insert that runs past its segment's end (a whole fly-by): how much of it is left, in ms of the cut, and where it came from.
+  let spill: { ms: number; where: string } | undefined;
   plan.segments.forEach((s, i) => {
     const where = `segment ${i + 1}`;
     const main = arollOf(s, summary);
@@ -343,6 +417,13 @@ export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Wo
     const ins = [...(s.inserts ?? [])].sort((a, b) => msOf(a.at) - msOf(b.at));
     let coversStart = false;
     let coversEnd = false;
+    if (spill && spill.ms > 0) {
+      coversStart = true;
+      if (spill.ms >= to - from - 50) coversEnd = true;
+      const mainAt = plan.titles?.main != null ? segmentAt(plan, summary, plan.titles.main) : undefined;
+      if (mainAt && mainAt.i === i && mainAt.ms - from < spill.ms - 50) err(where, `the insert that runs on from ${spill.where} covers the main title (${clock(mainAt.ms)}): the talk stops there, shorten it`);
+      spill = { ms: spill.ms - (to - from), where: spill.where };
+    }
     for (const [k, x] of ins.entries()) {
       const iw = `${where}, insert ${k + 1}`;
       const src = summary.broll[x.file];
@@ -354,15 +435,36 @@ export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Wo
       try {
         at = msOf(x.at);
         until = msOf(x.until);
-        inFrom = msOf(x.from ?? 0);
+        inFrom = insertFromMs(x, src, main, at);
       } catch (e) {
         err(iw, (e as Error).message);
         continue;
       }
-      if (at < from - 50 || until > to + 50 || until <= at) err(iw, `must be inside its segment (${clock(from)}–${clock(to)}), and end after it starts`);
+      if (at < from - 50 || at > to - 50 || until <= at) err(iw, `must start inside its segment (${clock(from)}–${clock(to)}) and end after it starts`);
+      else if (until > to + 50 && !x.whole) err(iw, `runs past its segment's end (${clock(to)}): only a whole shot (whole: true) goes on over the next pieces`);
       if (until - at < 1000) warn(iw, `${until - at} ms: a flash`);
-      if (until - at > 10_000) warn(iw, `${clock(until - at)} of b-roll: long for one insert over a talk`);
-      if (inFrom < 0 || inFrom + (until - at) > src.durationMs + 50) err(iw, `${x.file} is ${clock(src.durationMs)} long: from ${clock(inFrom)} for ${clock(until - at)} runs past it`);
+      if (until - at > 10_000 && !x.sync && !x.whole) warn(iw, `${clock(until - at)} of b-roll: long for one insert over a talk`);
+      if (spill && spill.ms > 0 && at - from < spill.ms - 50) err(iw, `starts under the insert that runs on from ${spill.where} (another ${clock(spill.ms - (at - from))} of it)`);
+      const sec = sections?.filter((c) => c.file === x.file) ?? [];
+      if (sections && !x.sync) {
+        const inToS = (inFrom + (until - at)) / 1000;
+        const inFromS = inFrom / 1000;
+        const within = sec.find((c) => inFromS >= c.from - 0.5 && inToS <= c.to + 0.5);
+        const w = sec.find((c) => c.whole && inFromS < c.to && inToS > c.from);
+        if (w && (inFromS > w.from + 0.5 || inToS < w.to - 0.5)) err(iw, `${x.file} ${clock(w.from * 1000)}–${clock(w.to * 1000)} is a whole shot (${w.what ?? "a fly-by"}): use all of it, from: ${w.from} until: at + ${(w.to - w.from).toFixed(2)} with whole: true`);
+        else if (!within && !w) warn(iw, `${x.file} ${clock(inFrom)}–${clock(inFrom + (until - at))} is not among the analyzer's usable sections${sec.length ? ` (${sec.map((c) => `${c.from}–${c.to}`).join(", ")})` : " (none listed for it)"}`);
+      }
+      if (inFrom < 0 || inFrom + (until - at) > src.durationMs + 50) err(iw, `${x.file} is ${clock(src.durationMs)} long: ${x.sync ? `synced, it starts at ${clock(inFrom)} of it (the b-roll wasn't rolling then)` : `from ${clock(inFrom)}`} for ${clock(until - at)}: runs past it`);
+      const izoom = x.zoom ?? 1;
+      if (izoom < 1 || izoom > MAX_INSERT_ZOOM) err(iw, `zoom ${izoom}: 1 (as shot) to ${MAX_INSERT_ZOOM}`);
+      if (x.focus) {
+        if (!Array.isArray(x.focus) || x.focus.length !== 2 || x.focus.some((v) => typeof v !== "number")) err(iw, "focus: [x, y], pixels of the file's picture");
+        else if (x.focus[0] < 0 || x.focus[0] > src.width || x.focus[1] < 0 || x.focus[1] > src.height) err(iw, `focus ${x.focus.join(",")} is outside the picture (${src.width}×${src.height})`);
+        else if (x.rotation || rotationFor(src)) err(iw, "focus on a turned picture: give pan/tilt instead");
+        else if (izoom === 1) warn(iw, "focus without zoom: the whole picture shows, the focus does nothing");
+        else if (panTiltFor(x.focus, src, zoomFor(0, izoom, plan.format === "vertical" ? SHORT : { w: W, h: H })).clamped) warn(iw, `focus ${x.focus.join(",")} is too near an edge for zoom ${izoom}: the picture is moved only as far as it still fills the frame`);
+        if (x.pan != null || x.tilt != null) err(iw, "focus and pan/tilt together: one or the other");
+      }
       if (k > 0 && at < msOf(ins[k - 1].until)) err(where, `inserts overlap at ${clock(at)}`);
       const inTo = inFrom + (until - at);
       const again = usedBroll.find((u) => u.key === x.file && inFrom < u.to - 100 && inTo > u.from + 100);
@@ -373,6 +475,7 @@ export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Wo
       if (!Number.isNaN(realMs(src, inTo)) && (!lastIns || realMs(src, inTo) > lastIns.realEnd)) lastIns = { key: x.file, realEnd: realMs(src, inTo), where: lastIns && !src.realAt && src.key !== lastIns.key ? lastIns.where : iw };
       if (at <= from + 50) coversStart = true;
       if (until >= to - 50) coversEnd = true;
+      if (until > to + 50) spill = { ms: until - to, where: iw };
       const mainAt = plan.titles?.main != null ? segmentAt(plan, summary, plan.titles.main) : undefined;
       if (mainAt && mainAt.i === i && at < mainAt.ms - 50 && until > mainAt.ms + 50) err(iw, `runs across the main title (${clock(mainAt.ms)}): the talk stops there`);
     }
@@ -416,6 +519,30 @@ export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Wo
       if (left < 3000) warn("titles.end", `only ${clock(left)} of talk after it: the end title starts as the sign-off starts, over it`);
     }
   }
+  // Text titles: each at a moment of the talk that's kept, far enough from the one before (they share a track).
+  const textCutAts: number[] = [];
+  (plan.texts ?? []).forEach((x, k) => {
+    const where = `texts ${k + 1}${x.title ? ` ("${x.title}")` : ""}`;
+    if (!x.title?.trim()) err(where, "no title: the words to show");
+    let hit: ReturnType<typeof segmentAt>;
+    try {
+      hit = segmentAt(plan, summary, textAt(x));
+    } catch (e) {
+      err(where, (e as Error).message);
+      return;
+    }
+    if (!x.file && Object.keys(summary.aroll).length > 1) warn(where, `several A-roll files: say which, as file:`);
+    if (!hit) {
+      err(where, `${clock(msOf(x.at))} is in no segment: a text title goes over a moment of the talk that's kept`);
+      return;
+    }
+    const at = cutMs(hit);
+    const near = textCutAts.find((a) => Math.abs(a - at) < TEXT_TITLE_S * 1000);
+    if (near != null) err(where, `${clock(at)} of the cut, within ${TEXT_TITLE_S} s of the text title at ${clock(near)}: they share a track, one would not be placed`);
+    textCutAts.push(at);
+    const mainHit = t.main != null ? segmentAt(plan, summary, t.main) : undefined;
+    if (mainHit && mainHit.i === hit.i && Math.abs(mainHit.ms - hit.ms) < TEXT_TITLE_S * 1000) warn(where, `within ${TEXT_TITLE_S} s of the main title: they would overlap`);
+  });
   return out;
 }
 
@@ -435,8 +562,10 @@ export type Build = {
   /** `rotation`: degrees to turn the clip on the timeline (Resolve's Rotation Angle), when the file is stored sideways. */
   /** `db`: the voice's volume when not as recorded (-100 silences a bleeped word); `pan`/`tilt` in timeline pixels. */
   aroll: { key: string; inF: number; outF: number; atF: number; lenF: number; zoom: number; rotation?: number; db?: number; pan?: number; tilt?: number; why?: string }[];
-  /** `zoom`: the fill of the frame when the picture needs one (turned ±90°, or any picture on a short). */
-  broll: { key: string; inF: number; outF: number; atF: number; rotation?: number; zoom?: number; why?: string }[];
+  /** `zoom`: the fill of the frame when the picture needs one (turned ±90°, or any picture on a short), times the insert's own zoom to a detail; `pan`/`tilt` in timeline pixels. */
+  broll: { key: string; inF: number; outF: number; atF: number; rotation?: number; zoom?: number; pan?: number; tilt?: number; why?: string }[];
+  /** Text titles (the template's "Basic title" macro) on video track 4: its Title and Subheading set to these words. */
+  texts: { name: string; track: number; atF: number; title: string; subheading?: string }[];
   /** Beeps over bleeped words: `sound` is the beep file, placed on audio track 3 at `atF` for `lenF` frames. */
   beeps?: { sound: string; items: { atF: number; lenF: number }[] };
   /**
@@ -452,6 +581,8 @@ export type Build = {
   titles: ({ name: string; track: number; end?: true } & ({ atF: number } | { afterF: number }))[];
   /** The music, from `atF` to the end of everything. */
   music?: { path: string; durationMs: number; db: number; atF: number; fadeInF: number; fadeOutF: number };
+  /** Voice isolation on every A-roll voice item, 0–100 (Resolve's AI; absent: off). */
+  voiceIsolation?: number;
   /** The cut's length: the talk, with the main title's gap. The end title may run past it. */
   lengthF: number;
 };
@@ -518,6 +649,8 @@ export function buildOf(o: { plan: Plan; summary: Summary; settings: Settings; p
   const aroll: Build["aroll"] = [];
   const beeps: { atF: number; lenF: number }[] = [];
   const broll: Build["broll"] = [];
+  const texts: Build["texts"] = [];
+  const textHits = on("text") ? (plan.texts ?? []).map((t) => ({ t, hit: segmentAt(plan, summary, textAt(t)), placed: false })) : [];
   let at = 0;
   let mainAtF: number | undefined;
   let endAtF: number | undefined;
@@ -536,25 +669,39 @@ export function buildOf(o: { plan: Plan; summary: Summary; settings: Settings; p
     aroll.push({ key: s.main.key, inF, outF, atF: at, lenF: len, zoom: zoomFor(rot, s.zoom, frame), ...(rot ? { rotation: rot } : {}), ...(s.db != null ? { db: s.db } : {}), ...(s.pan ? { pan: s.pan } : {}), ...(s.tilt ? { tilt: s.tilt } : {}), ...(s.why ? { why: s.why } : {}) });
     if (s.db != null && s.db <= -100) beeps.push({ atF: at, lenF: len });
     if (endHit && endHit.i === s.seg && endHit.ms >= s.fromMs - 50 && endHit.ms <= s.toMs + 50) endAtF = at + fr(Math.min(Math.max(endHit.ms, s.fromMs), s.toMs) - s.fromMs);
+    for (const th of textHits) {
+      if (th.placed || !th.hit || th.hit.i !== s.seg || th.hit.ms < s.fromMs - 50 || th.hit.ms > s.toMs + 50) continue;
+      th.placed = true;
+      texts.push({ name: nameOf("text"), track: 4, atF: at + fr(Math.min(Math.max(th.hit.ms, s.fromMs), s.toMs) - s.fromMs), title: th.t.title, ...(th.t.subheading ? { subheading: th.t.subheading } : {}) });
+    }
     for (const x of s.inserts) {
       const src = summary.broll[x.file];
       use(src);
       const atF = at + fr(msOf(x.at) - s.fromMs);
-      const endF = Math.min(at + len, at + fr(msOf(x.until) - s.fromMs));
-      const a = Math.round((msOf(x.from ?? 0) / 1000) * src.fps);
+      // A whole shot runs past its piece over the following ones; anything else ends with its piece.
+      const endF = x.whole ? atF + fr(msOf(x.until) - msOf(x.at)) : Math.min(at + len, at + fr(msOf(x.until) - s.fromMs));
+      const a = Math.round((insertFromMs(x, src, s.main, msOf(x.at)) / 1000) * src.fps);
       const n = endF - atF;
       if (n <= 0) continue;
       // The b-roll's own frames: as many as the timeline shows, at its own rate.
       const srcN = Math.round((n / fps) * src.fps);
       const brot = (((rotationFor(src) + (x.rotation ?? 0)) % 360) + 360) % 360;
-      const bzoom = zoomFor(brot, 1, frame);
-      broll.push({ key: x.file, inF: a, outF: a + srcN, atF, ...(brot ? { rotation: brot } : {}), ...(bzoom !== 1 ? { zoom: bzoom } : {}), ...(x.why ? { why: x.why } : {}) });
+      const bzoom = zoomFor(brot, x.zoom ?? 1, frame);
+      const pt = x.focus && !brot ? panTiltFor(x.focus, src, bzoom, frame) : { pan: x.pan ?? 0, tilt: x.tilt ?? 0 };
+      broll.push({ key: x.file, inF: a, outF: a + srcN, atF, ...(brot ? { rotation: brot } : {}), ...(bzoom !== 1 ? { zoom: bzoom } : {}), ...(pt.pan ? { pan: pt.pan } : {}), ...(pt.tilt ? { tilt: pt.tilt } : {}), ...(x.why ? { why: x.why } : {}) });
     }
     at += len;
   }
   if (titleBefore === pieces.length) {
     mainAtF = at;
     at += gapF;
+  }
+  // A whole shot that runs past the end of the cut (or into the main title's gap) is trimmed there.
+  for (const b of broll) {
+    const stop = mainAtF != null && b.atF < mainAtF && b.atF + (b.outF - b.inF) * (fps / summary.broll[b.key].fps) > mainAtF ? mainAtF : at;
+    const maxN = Math.max(0, stop - b.atF);
+    const n = Math.round((b.outF - b.inF) * (fps / summary.broll[b.key].fps));
+    if (n > maxN) b.outF = b.inF + Math.round((maxN / fps) * summary.broll[b.key].fps);
   }
 
   // The titles, in their order: main, social, music by; the end title over the sign-off.
@@ -581,6 +728,8 @@ export function buildOf(o: { plan: Plan; summary: Summary; settings: Settings; p
     ...(beeps.length ? { beeps: { sound: BEEP, items: beeps } } : {}),
     ...(main && !short ? { main } : {}),
     titles: short ? [] : titles,
+    texts: short ? [] : texts.sort((a, b) => a.atF - b.atF),
+    ...(settings.voiceIsolation ? { voiceIsolation: Math.max(0, Math.min(100, Math.round(settings.voiceIsolation))) } : {}),
     ...(hasMusic
       ? { music: { path: music, durationMs: durationOf(music), db: settings.musicDb ?? MUSIC_DB, atF: mainAtF == null ? 0 : Math.max(0, mainAtF - fr(MAIN_TITLE.musicLead * 1000)), fadeInF: fr(1000), fadeOutF: fr(3000) } }
       : {}),

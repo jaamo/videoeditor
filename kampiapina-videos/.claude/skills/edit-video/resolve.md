@@ -55,9 +55,12 @@ changing those scripts or writing a new one.
   on the same item fills the frame with the middle of the tall picture (zoom and rotation both
   centre on the frame).
 - A clip with its sound: with no `mediaType`, `trackIndex` names both the video and the audio
-  track, and audio 2 is the music, so the b-roll's picture (`mediaType` 1, track 2) and sound
-  (`mediaType` 2, track 4, same `recordFrame`) are appended separately and linked with
-  `Timeline.SetClipsLinked([picture, sound], True)`.
+  track, and the two come in as one clip, natively linked. So the b-roll goes on V2 with its
+  sound on A2, and the music lives on A4 (appended `mediaType` 2). Never split picture and sound
+  and link them afterwards: the user wants each insert as one clip. `AppendToTimeline` returns
+  both items; keep the video one, reach the sound with `GetLinkedItems()`. (Timelines built
+  before 2026-12-13 have the music on A2; the b-roll pass falls back to the sound on A4,
+  linked with `SetClipsLinked`, there.)
 - Punch-ins are `SetProperties({"ZoomX", "ZoomY"})`; fades `SetFades({"FadeIn", "FadeOut"})`
   in frames; the volume `AudioVolume` in dB, -100 (the minimum, silent) to 30. Colour groups:
   `item.AssignToColorGroup(project.GetColorGroupsList()[i])`.
@@ -76,3 +79,7 @@ changing those scripts or writing a new one.
 - The dump (`timeline_dump()`) gives every item's place, source frames, group, zoom and
   volume: compare a dump taken after the build with one taken later to read the user's
   hand edits (what they cut, trimmed, zoomed, moved).
+- Voice isolation: `TimelineItem.SetVoiceIsolationState({"isEnabled": True, "amount": 30})` on the
+  sound item (the build reaches it through the picture's `GetLinkedItems()`). `GetVoiceIsolationState()`
+  read right after the Set in the same script can still say `isEnabled: false`; read it back in a
+  later call (after the dump) before concluding it failed.

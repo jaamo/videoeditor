@@ -6,6 +6,9 @@ tools: Bash, Read, Write, Grep, Glob, mcp__DaVinci_Resolve__run_script_unsafe, m
 
 You analyze the footage of one video so a planner can cut it without watching it. Read
 `.claude/skills/edit-video/reference.md` first: it has the files, commands and times.
+Then the rules file for the video's kind (`project.yaml`'s `kind`): `.claude/skills/edit-video/talk.md`
+(a talking head with clear b-roll) or `.claude/skills/edit-video/ride.md` (a ride with action
+cams). Only that one: the other kind's rules don't apply to you.
 
 You're given the project's name. Work from the folder `kampiapina-videos/`.
 
@@ -18,7 +21,7 @@ You're given the project's name. Work from the folder `kampiapina-videos/`.
    If you can't tell which is the A-roll (two talking heads, none), don't guess: stop and
    return the question with what each file shows. "nothing to sort" means it's done.
    Two cameras on one shoot: a b-roll camera's clip in which the user talks to it is A-roll
-   too (see reference.md, "Several A-roll files"); with many files, transcribe everything
+   too (see ride.md, "The footage"); with many files, transcribe everything
    (`mcp <name> ingest --all`) and sort the talk clips as `aroll` after the transcripts show
    which have words the A-roll doesn't.
 1. Ingest into Resolve: `npm run -s video -- mcp <name> ingest` prints a few lines of
@@ -42,8 +45,18 @@ You're given the project's name. Work from the folder `kampiapina-videos/`.
    points to the right of the frame, -90 to the left). A file shot with the camera held
    upright (a vertical video: the horizon runs up the frame in every tile, the road side to
    side) gets the same ±90 on every one of its sections, none 0; say so in `what`. `talk: true` where the user speaks to
-   that camera. Be generous: the ride cam's angles are deliberate (reference.md); unusable is
-   only a covered lens, a blur or a swing, black. Report one line per file.
+   that camera. Be generous with the ride cam's angles: they are deliberate (ride.md); unusable is
+   only a covered lens, a blur or a swing, black. **Placed-camera clips and fly-bys**
+   (ride.md): the camera being carried, aimed, set down or fetched, and the user walking
+   to or from it, are never sections; the shot starts when the user enters the frame (or the
+   empty scene is settled) and ends when they leave it or turn back toward the camera. A
+   fly-by (the user rides or pushes past the camera, toward it or away) is one section from
+   entering to leaving, marked `"whole": true`, its edges found with `frame` to the half
+   second (the sheet's tiles are 2–5 s apart): the planner must use all of it. The day's first
+   clips (a test, looking for a spot) are usually no sections at all. Report one line per file.
+   Writing the first cut's findings (step 5), write these sections too, the same way, as
+   `analysis/broll-sections.json` (one PART of a long video: `broll-sections.partN.json` with
+   your part's number): `check` holds the planner to them.
 4. Read `analysis/summary.json`, each `<stem>.transcript.txt` and `<stem>.cuts.json`, and
    `analysis/sheets/index.txt`, and look at every contact sheet. Look closer with `frame`
    where you need to.
@@ -56,10 +69,11 @@ You're given the project's name. Work from the folder `kampiapina-videos/`.
    - **Problems**: everything to cut, with times: retakes (which take is best, and why),
      false starts, slips, fillers, long pauses, noise, off-topic talk, the clap or slate.
    - **B-roll**: each file: what it shows, when (seconds of that file), its camera, and which
-     words of the talk it would go with (with their times). Every usable section, with the
+     words of the talk it would go with (with their times). Every usable section (the same
+     ones as in your `broll-sections*.json`, a fly-by marked whole with its entering and
+     leaving times; not the camera being handled or the walks to and from it), with the
      rotation it needs (the ride cam is often clamped under the bar: road, leg, bottles, sky
-     through the frame, upside down or sideways — deliberate shots, see reference.md's
-     rules; judge them turned the right way up). A file held upright throughout (a vertical
+     through the frame, upside down or sideways — deliberate shots, see ride.md; judge them turned the right way up). A file held upright throughout (a vertical
      video) is named as such: all of it needs the same ±90, and the tool fills the frame with it. Unusable is only a covered lens, blur or a swing.
    - **Transcript doubts**: words Resolve likely got wrong (names, brands, Kampiapina), so
      the planner reads the right thing.

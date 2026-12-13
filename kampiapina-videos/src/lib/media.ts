@@ -81,10 +81,11 @@ export function probe(file: string): Probe {
 
 /**
  * When a file was shot, by its camera's clock: a 14-digit stamp in its name (DJI_20261115092446_…,
- * local time), else its creation_time tag.
+ * local time), a screen recorder's "2026-11-28 12-30-44" (OBS, local time), else its
+ * creation_time tag.
  */
 export function shotAt(file: string): Date | undefined {
-  const m = path.basename(file).match(/(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/);
+  const m = path.basename(file).match(/(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/) ?? path.basename(file).match(/(\d{4})-(\d{2})-(\d{2})[ _T](\d{2})-(\d{2})-(\d{2})/);
   if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
   const j = ffprobe(file);
   const t = j.format.tags?.creation_time ?? j.streams.find((s) => s.tags?.creation_time)?.tags?.creation_time;

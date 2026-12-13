@@ -1,9 +1,10 @@
 # A b-roll pass on the timeline as it is: appends tmp/broll.json's items on video track 2 (turned as
-# planned, in their camera's colour group) with their sound on audio track 4 at the minimum volume,
-# linked, for the user to bring up where wanted. Nothing else is touched. The result goes
+# planned, in their camera's colour group), each as one clip with its sound on audio track 2 at the
+# minimum volume, for the user to bring up where wanted. (An older timeline with the music on audio 2:
+# the sound goes on audio 4 and is linked to the picture.) Nothing else is touched. The result goes
 # to tmp/broll.result.json too (a long list outlasts the MCP's timeout). ARGS: project, timeline, items (path)
 import json, os
-BROLL_AUDIO_TRACK = 4  # audio 1 voice, 2 music, 3 jingle
+BROLL_AUDIO_TRACK = 2  # audio 1 voice, 2 b-roll, 3 jingle, 4 music (older timelines: 2 music, 4 b-roll)
 MIN_DB = -100.0
 pm = resolve.GetProjectManager()
 project = load_project(pm, ARGS["project"])
@@ -22,6 +23,11 @@ while tl.GetTrackCount("video") < 2:
     tl.AddTrack("video")
 while tl.GetTrackCount("audio") < BROLL_AUDIO_TRACK:
     tl.AddTrack("audio")
+old_layout = tl.GetTrackName("audio", 2) == "Music" and bool(tl.GetItemListInTrack("audio", 2))
+if old_layout:
+    BROLL_AUDIO_TRACK = 4
+    while tl.GetTrackCount("audio") < 4:
+        tl.AddTrack("audio")
 tl.SetTrackName("audio", BROLL_AUDIO_TRACK, "B-roll")
 have = clips_under(bin_named(mp, root, "Footage"))
 groups = {g.GetName(): g for g in project.GetColorGroupsList()}
@@ -34,7 +40,8 @@ for i, x in enumerate(B["items"]):
     clip = have.get(x["key"])
     if not clip:
         failed.append({"key": x["key"], "atS": x["atS"], "why": "not in the Footage bin"}); continue
-    got = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": x["inF"], "endFrame": x["outF"], "trackIndex": 2, "recordFrame": start + x["atF"], "mediaType": 1}]) or []
+    one = {"mediaPoolItem": clip, "startFrame": x["inF"], "endFrame": x["outF"], "trackIndex": 2, "recordFrame": start + x["atF"]}
+    got = [g for g in (mp.AppendToTimeline([dict(one, mediaType=1) if old_layout else one]) or []) if g.GetTrackTypeAndIndex()[0] == "video"]
     if not got:
         failed.append({"key": x["key"], "atS": x["atS"], "why": "not placed (something there?)"}); continue
     it = got[0]
@@ -45,11 +52,15 @@ for i, x in enumerate(B["items"]):
     g = x.get("group")
     if g and g in groups:
         it.AssignToColorGroup(groups[g])
-    # Its sound, silent, linked to the picture.
-    snd = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": x["inF"], "endFrame": x["outF"], "trackIndex": BROLL_AUDIO_TRACK, "recordFrame": start + x["atF"], "mediaType": 2}]) or []
-    if snd:
-        snd[0].SetProperties({"AudioVolume": MIN_DB})
-        tl.SetClipsLinked([it, snd[0]], True)
+    # Its sound, silent: part of the same clip, or (old layout) appended on audio 4 and linked.
+    if old_layout:
+        snd = mp.AppendToTimeline([dict(one, trackIndex=BROLL_AUDIO_TRACK, mediaType=2)]) or []
+        if snd:
+            tl.SetClipsLinked([it, snd[0]], True)
+    else:
+        snd = [s for s in (it.GetLinkedItems() or []) if s.GetTrackTypeAndIndex()[0] == "audio"]
+    for s in snd:
+        s.SetProperties({"AudioVolume": MIN_DB})
     placed.append({"key": x["key"], "atS": x["atS"], "endS": round((it.GetEnd() - start) / fps, 2), "rotation": x.get("rotation", 0), "sound": bool(snd)})
     if i % 10 == 0:
         save(True)

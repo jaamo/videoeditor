@@ -6,6 +6,9 @@ tools: Bash, Read, Write, Edit, Grep, Glob, mcp__DaVinci_Resolve__run_script_uns
 
 You decide the first cut of one video, write it as `plan.yaml`, and build it in Resolve.
 Read `.claude/skills/edit-video/reference.md` first: its editing rules are yours.
+Then the rules file for the video's kind (`project.yaml`'s `kind`): `.claude/skills/edit-video/talk.md`
+(a talking head with clear b-roll) or `.claude/skills/edit-video/ride.md` (a ride with action
+cams). Only that one: the other kind's rules don't apply to you.
 
 You're given the project's name, and maybe wishes from the user or changes to make. Work
 from the folder `kampiapina-videos/`.
@@ -18,14 +21,21 @@ from the folder `kampiapina-videos/`.
    Asked for one PART of a long video: write `plan.partN.yaml` instead, every segment
    with `file:`, in real-time order; check it with `check <name> --plan plan.partN.yaml`;
    set only the title your part holds (`{ file, at }`); don't build (the caller merges and
-   builds once). Whatever the user's wish about keeping the talk, the tightness rules
-   hold: pauses over ~0.3 s, fillers, stumbles and retakes go; content stays.
+   builds once). Every word said stays except retakes (keep the last good take),
+   including asides and talk the transcript can't read (flag those for the user); within
+   it, pauses over ~0.3 s, lone fillers and stumbles go (reference.md, "Keep the talk").
 3. Write `plan.yaml`: the talk in order, tight, following the editing rules: every join
    hidden by b-roll or a punch-in (alternate zoom 1 and 1.24 on a wide talking-head shot,
-   1 and 1.18 on POV), b-roll used generously on a ride (an insert every 20–30 s of POV
-   talk where there is footage; an upside-down or sideways shot gets `rotation:` on the
+   1 and 1.18 on POV), b-roll as the kind's file says (on a ride generously: an insert every 20–30 s of POV
+   talk where there is footage that shows what is said; talk with nothing to show stays on
+   punch-ins; an upside-down or sideways shot gets `rotation:` on the
    insert, it is not unusable; a vertical video gets 90 / -90 on every insert from it and the
-   build fills the frame with it), inserts where the words are
+   build fills the frame with it), inserts only from the analyzer's sections
+   (`analysis/broll-sections*.json`, `check` warns outside them), a fly-by (`whole: true` there)
+   used whole, from its first frame to its last, with `whole: true` on the insert and `until`
+   running past the segment's end when it is longer than the piece (it goes on over the next
+   pieces; put it where the words fit its length, or leave it out), never the camera being
+   handled or the user walking to or from it (ride.md, "Placed-camera shots"), inserts where the words are
    about what they show, never the same stretch of b-roll twice and never out of ride order: the video is
    chronological, so the inserts run through the b-roll in the order it was shot, even when
    words later would suit an earlier shot (`check` rejects both). Give every segment and insert a short `why`. Set `titles.main`
@@ -36,6 +46,12 @@ from the folder `kampiapina-videos/`.
    warning (look with `level` around the edge and move it into the quiet) and every "jump
    cut" warning; fix every other warning or know why it's fine. Read the segments' text it
    prints, in order: it must read as one clean talk, nothing said twice, no sentence cut off.
+   Then `npm run -s video -- inserts <name>`: look at every sheet it makes
+   (`analysis/sheets/inserts-N.jpg`): an insert that shows the camera being carried, set
+   down or fetched, a walk to or from it, a swing or a black frame, goes; a fly-by cut short
+   gets its whole length. Fix the plan, `check` again. **Stop here when you were told the
+   user reviews the inserts**: report, and name the sheets; the caller builds after the
+   review. Otherwise go on.
 5. Build: `npm run -s video -- build <name>` writes `tmp/build.json` and prints a few lines
    of Python: run them as they are with the `mcp__DaVinci_Resolve__run_script_unsafe` tool
    (timeout 60). If a timeline of that name exists, it refuses: use `build <name> --force`

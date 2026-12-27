@@ -105,6 +105,22 @@ if missed:
     warnings.append(f"{len(B['aroll']) - missed} of {len(B['aroll'])} A-roll pieces placed")
 if shift:
     warnings.append(f"the pieces drifted {shift} frames from the plan by the end (clips at another frame rate): inserts and titles moved with them")
+# Picture and voice of each piece are one linked clip (appended without mediaType, Resolve links them
+# itself). A piece whose sound came in on its own is linked to it here; a piece without sound is reported.
+voice = {(int(x.GetStart()), int(x.GetEnd())): x for x in (tl.GetItemListInTrack("audio", 1) or [])}
+relinked, soundless = 0, 0
+for item in placed:
+    if item is None or any(x.GetTrackTypeAndIndex()[0] == "audio" for x in (item.GetLinkedItems() or [])):
+        continue
+    snd = voice.get((int(item.GetStart()), int(item.GetEnd())))
+    if snd and tl.SetClipsLinked([item, snd], True):
+        relinked += 1
+    else:
+        soundless += 1
+if relinked:
+    warnings.append(f"{relinked} A-roll pieces came in with their sound unlinked: linked now")
+if soundless:
+    warnings.append(f"{soundless} A-roll pieces have no linked sound on audio 1")
 groupless = set()
 voice_iso_missed = []
 def grade(item, key):

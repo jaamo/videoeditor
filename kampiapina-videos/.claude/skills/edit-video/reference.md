@@ -17,10 +17,11 @@ in DaVinci Resolve. The agents make the first cut; the user finishes it in Resol
 - **B-roll**: other footage, cut in over the A-roll while the words are about what it shows.
 - **Rough cut**: the A-roll in its recorded order, with pauses, retakes, false starts and
   fillers taken out; everything else said stays (the user decides content).
-- **Jump cuts**: two pieces of the same shot joined jump. A join is hidden by b-roll over
-  it, or by a **punch-in** (the piece after the join zoomed, like a second, closer camera:
-  ×1.24 on a wide shot, ×1.18 on a POV, chest-cam or hand-held shot), alternating wide
-  and close along the cut.
+- **Jump cuts**: two pieces of the same shot joined jump. The user leaves them as plain
+  cuts (or b-roll happens to cover them). **No zoom unless the user asks for it**: no
+  punch-ins (a piece zoomed in like a second, closer camera), no zoom to a detail; every
+  picture as shot. The only zoom the tool sets on its own is the fill of a shot turned ±90°
+  and the 9:16 frame of a short, which crop rather than zoom in.
 - **Colour groups**: every clip goes into its camera's group of the Resolve project
   (Lumix, DJI, GoPro), read from the file's metadata; the groups carry the colour
   transform. The project is made from the Kampiapina template, which has them.
@@ -136,7 +137,7 @@ segments:                 # played in this order, one after another
     to: 16.85
     why: the opening
     file: P1004769.MOV    # only when there's more than one A-roll file
-    zoom: 1.18            # a punch-in (1.24 on a wide talking-head shot); 1 (default) as shot. Alternate across uncovered joins
+    zoom: 1.18            # a punch-in, only when the user asks for one; 1 (default) as shot
     rotation: 180         # when this stretch is upside down (a chest cam's file tagged 180°, taken in the hand and turned to the face); inserts take it too
     inserts:
       - file: P1004770.MOV   # a b-roll file, as in summary.json
@@ -192,13 +193,13 @@ beeps:                    # words to bleep: the voice is silent there (-100 dB),
   in the quiet before the first sound and after the last, by the voice itself
   (`silences.json`, or `level` around the edge). Leave ~0.05 s before the sound and ~0.15 s
   after. `check` warns about every cut where the voice is loud: none should be left.
-- **Hide every join**: where two A-roll pieces meet with no b-roll over the join, the
-  piece after it gets a different zoom from the piece before: wide (1), punched in (1.24
-  on a wide talking-head shot, 1.18 on POV), wide, … `check` warns about a join left as a jump. A piece keeps one zoom; don't flip
-  zoom inside a sentence for no reason. The first piece is wide.
+- **Joins stay plain cuts**: where two A-roll pieces meet with no b-roll over the join, it
+  is a jump cut, and that is fine. Never punch in (zoom a piece) to hide it, and never put
+  an insert in just to cover a join. Zoom only when the user asks for it, and only where
+  they ask (×1.18 on POV, chest-cam or hand-held, ×1.24 on a wide talking-head shot).
 - **Inserts**: where the words are about something the b-roll shows, while it's talked
   about, 2–8 s each (a synced screen recording: as long as the screen is talked about; a
-  fly-by on a ride: whole, see ride.md); and over joins, which they hide. Pick the stretch of the b-roll that
+  fly-by on a ride: whole, see ride.md); and they hide the joins they happen to fall on. Pick the stretch of the b-roll that
   shows the thing (contact sheets, `frame <file> <s>`). An insert keeps its sound, on A2, one clip with its picture,
   turned down to the minimum, never dropped: the user raises it where it's wanted. Not over the first 3 s: the viewer
   sees the speaker first. **Never use the same stretch of b-roll twice**, nor a stretch that
@@ -208,7 +209,7 @@ beeps:                    # words to bleep: the voice is silent there (-100 dB),
   the b-roll too: an insert is never from before the insert before it (by the files' real
   times, where the files have them), whatever the words would want; `check` rejects an insert out of order, `broll`
   keeps order around what is on V2 already and skips a section that has no room in order.
-  Only footage that shows what is said: a missing insert costs a punch-in, a wrong one costs
+  Only footage that shows what is said: a missing insert costs nothing, a wrong one costs
   the user a clean-up. How much b-roll, and how it is placed, is the kind's (talk.md,
   ride.md). The analyzer lists every usable section in `broll-sections*.json`; an insert
   outside them is a warning from `check`.
@@ -235,7 +236,7 @@ A short is a separate timeline from the same footage: 9:16 (1080×1920), 30–70
 thought or one running gag, cut tight, no brand titles, no music. Its plan is a
 `short-<slug>.yaml` with `format: vertical` and `timeline:`; `check`, `build` and `mcp build`
 take it with `--plan`, and the user's open timeline comes back when the build is done. The
-rules of the long cut hold (tight, punch-ins over joins, b-roll in ride order, never twice):
+rules of the long cut hold (tight, no punch-ins, b-roll in ride order, never twice):
 
 - **The frame**: every picture is zoomed to fill 9:16, so a 16:9 shot shows its middle
   third (the road ahead, the face in the hand-held stretches); a shot turned ±90° fills it
@@ -251,8 +252,14 @@ rules of the long cut hold (tight, punch-ins over joins, b-roll in ride order, n
 
 ## The Resolve timeline
 
-Tracks: **V1 A-roll** (each piece with its voice linked on **A1 Voice**; a punched-in piece
-has Zoom 1.18 in the Inspector's Transform; a gap where the main title plays), **V2 B-roll**
+**Picture and sound stay one clip.** Every clip on the timeline that has sound (an A-roll piece and
+its voice, an insert and its sound) is one linked clip, never a picture and a sound placed or moved
+apart: the user wants to select, move and trim them together. The build and the b-roll pass append
+them together (no `mediaType`) and link any that come in apart; the dump lists each item's `linked`
+tracks: every V1 and V2 item must have its sound there. Never split a clip into picture and sound to
+place or retime it.
+
+Tracks: **V1 A-roll** (each piece with its voice linked on **A1 Voice**, at Zoom 1, as shot; a gap where the main title plays), **V2 B-roll**
 (each insert one clip, its sound on **A2 B-roll**, at the minimum volume, -100 dB: the
 user brings a shot's sound up where it adds something, so it is never left out), **V3 Titles** (the main title's picture in the gap, Social links, Music by
 Kampiapina, and the end title over the last piece), **V4 Text** (the plan's `texts`, each a "Basic title" with its Title and Subheading set; only when there are any), **A4 Music** (the track at `musicDb`,

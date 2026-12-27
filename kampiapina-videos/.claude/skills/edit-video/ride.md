@@ -29,8 +29,12 @@ and `espoon-eramaisin-piste` (two DJI action cams, 39 clips, a winter coffee rid
   warnings; the face stretches (camera near the mouth) and the stops do have real quiet.
   The transcript is rough there too: talk it can't read is still talk (reference.md, "Keep
   the talk").
-- **Punch-ins**: ×1.18 on POV, chest-cam and hand-held face shots; ×1.24 on a camera set
-  down for a wide shot.
+- **Wordless stretches out of the talk**: on a ride the A-roll runs between sentences while
+  the user rides, looks or fiddles with the camera; any stretch with no words over ~2 s goes
+  (the user cut 8–15 s ones the first cut kept), unless it shows something worth seeing,
+  and then it is a cutaway.
+- **No punch-ins**: joins stay plain cuts, every piece at zoom 1, unless the user asks for
+  zooms (reference.md, "Joins stay plain cuts").
 
 ## Rotation
 
@@ -61,11 +65,29 @@ and `espoon-eramaisin-piste` (two DJI action cams, 39 clips, a winter coffee rid
   before the insert before it (by the files' real times), whatever the words would want;
   `check` rejects an insert out of ride order, `broll` keeps order around what is on V2
   already and skips a section that has no room in order.
-- **Generous, where it shows something**: POV talk is one picture for an hour, so about one
-  insert every 20–30 s of talk where there is footage that shows what is said or the ride at
-  that point, the same stretch of the ride first. Talk with nothing to show for it (the
-  intro's idea, a story) stays on punch-ins: a missing insert costs a punch-in, a wrong one
-  costs the user a clean-up.
+- **Few inserts over the talk, many cutaways.** Learned from the user's own edit of
+  `espoon-eramaisin-piste` (48 inserts planned, 13 kept, none after the first 7 min):
+  - An insert over the talk only where the words are about what it shows, at the moment
+    they say it; never just to cover a join.
+  - The ride itself goes **on V1 as a cutaway**: the talk stops, the ride clip plays full
+    frame with its own sound at full volume, then the talk goes on. Two to four shots of
+    the same stretch of the ride back to back (5–10 s each, a fly-by whole) between two
+    thoughts, where the ride moved on. The places are the pauses between topics and the
+    moves from one stop to the next.
+  - **A ride run before the end**: the last ride shots of the day (one to two minutes:
+    the way home, fly-bys, the views), one after the other with music under them, then the
+    sign-off.
+  - A fly-by can play over a gap in the talk too, with its sound up (−8 dB) instead of a
+    cutaway on V1.
+  - An insert's own sound is often wanted: the user raised several from −100 to −20…0 dB
+    (the wheels on snow, the wind as the bike passes). Leave it at −100 under talk; up
+    (about −12 dB) where the insert runs past the talk.
+  - Music under the opening ride (after the main title, until the talk turns to the
+    topic, a few minutes in) at about −12 dB, and under the closing ride run to the end at
+    about −16 dB; none under the talk in between.
+  - The plan can't put a b-roll file on V1 yet (`segments` are A-roll only): until it
+    can, the planner lists the cutaways and the ride run (file, from–to, where in the cut)
+    in its report, and the user places them.
 - **Placed-camera shots and fly-bys.** The user puts the camera on the snow or a post and
   rides or walks past it, then comes back for it. Such a clip has three parts, and only the
   middle one is a shot: the camera being carried, aimed and set down (and the user walking

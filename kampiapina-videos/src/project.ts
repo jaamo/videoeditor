@@ -205,7 +205,7 @@ export type PlanSegment = {
   from: Time;
   to: Time;
   why?: string;
-  /** A punch-in: 1 as shot, 1.18 closer. Hides a jump cut at the join before it. */
+  /** A punch-in: 1 as shot, 1.18 closer. Only when the user asks for zooms. */
   zoom?: number;
   /**
    * Degrees to turn this piece on the timeline, on top of what the file's tag needs: 180 when
@@ -241,9 +241,12 @@ export type TitleAt = Time | { file: string; at: Time };
 export const titleMs = (t: TitleAt) => msOf(typeof t === "object" ? t.at : t);
 export const titleFile = (t: TitleAt) => (typeof t === "object" ? t.file : undefined);
 
-/** The footage: every video in `source` (and `source`/footage/), with its role from project.yaml. */
+/** The footage: every video in `source` and its sub-folders (a camera each, or footage/; not editor/), with its role from project.yaml. */
 export function footageFiles(settings: Settings): { file: string; key: string; role?: Role }[] {
-  const dirs = [settings.source, path.join(settings.source, "footage")].filter((d) => existsSync(d));
+  const subs = existsSync(settings.source)
+    ? readdirSync(settings.source, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "editor").map((e) => path.join(settings.source, e.name)).sort()
+    : [];
+  const dirs = [settings.source, ...subs];
   const out: { file: string; key: string; role?: Role }[] = [];
   for (const d of dirs) {
     for (const f of readdirSync(d).filter((f) => VIDEO.test(f)).sort()) {
@@ -377,7 +380,6 @@ export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Wo
   let lastIns: { key: string; realEnd: number; where: string } | undefined;
   const realMs = (s: Source, ms: number) => (s.realAt ? new Date(s.realAt).getTime() : s.key === lastIns?.key ? 0 : NaN) + ms;
   let lengthMs = 0;
-  let prev: { key: string; to: number; zoom: number; coveredEnd: boolean } | undefined;
   // An insert that runs past its segment's end (a whole fly-by): how much of it is left, in ms of the cut, and where it came from.
   let spill: { ms: number; where: string } | undefined;
   plan.segments.forEach((s, i) => {
@@ -479,10 +481,6 @@ export function checkPlan(plan: Plan, summary: Summary, words: Record<string, Wo
       const mainAt = plan.titles?.main != null ? segmentAt(plan, summary, plan.titles.main) : undefined;
       if (mainAt && mainAt.i === i && at < mainAt.ms - 50 && until > mainAt.ms + 50) err(iw, `runs across the main title (${clock(mainAt.ms)}): the talk stops there`);
     }
-    // A join of two pieces of the same shot jumps unless b-roll covers it or one side is punched in.
-    if (prev && prev.key === main.key && !prev.coveredEnd && !coversStart && prev.zoom === zoom)
-      warn(where, `jump cut at its start (${clock(lengthMs)} of the cut): punch in (zoom: ${PUNCH}) on this or the piece before, or cover the join with b-roll`);
-    prev = { key: main.key, to, zoom, coveredEnd: coversEnd };
     lengthMs += to - from;
   });
 

@@ -54,6 +54,10 @@ changing those scripts or writing a new one.
 - A clip turned ±90° (`RotationAngle`) shows as a pillar: `SetProperties({"ZoomX": 1.778, "ZoomY": 1.778})`
   on the same item fills the frame with the middle of the tall picture (zoom and rotation both
   centre on the frame).
+- **The user never wants picture and sound apart** (reference.md, "Picture and sound stay one clip"):
+  the build checks every A-roll piece for a linked sound item and links it with `SetClipsLinked` if it
+  came in apart. In Resolve the chain button (Linked Selection) above the timeline must be on for linked
+  clips to move together: a script can't set it, so if the user sees them apart, check that first.
 - A clip with its sound: with no `mediaType`, `trackIndex` names both the video and the audio
   track, and the two come in as one clip, natively linked. So the b-roll goes on V2 with its
   sound on A2, and the music lives on A4 (appended `mediaType` 2). Never split picture and sound

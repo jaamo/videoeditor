@@ -1,6 +1,6 @@
 ---
 name: edit-video
-description: Make the first cut of a Kampiapina full-length talking-head video in DaVinci Resolve - the footage sorted and analyzed, the talk cut tight (pauses, retakes, fillers out), b-roll cut in, jump cuts hidden with punch-ins, clips in their camera's colour group, brand titles and music placed - for the user to finish in Resolve. Use when the user wants a video's first cut, a re-edit of it, or its analysis, e.g. "/edit-video voitelu" or "cut the voitelu video".
+description: Make the first cut of a Kampiapina full-length talking-head video in DaVinci Resolve - the footage sorted and analyzed, the talk cut tight (pauses, retakes, fillers out), b-roll cut in, clips in their camera's colour group, brand titles and music placed - for the user to finish in Resolve. Use when the user wants a video's first cut, a re-edit of it, or its analysis, e.g. "/edit-video voitelu" or "cut the voitelu video".
 ---
 
 # Edit a video
@@ -44,7 +44,7 @@ sheets (`analysis/sheets/inserts-N.jpg`, the list in `inserts.txt`) and ask what
 know their footage, the sheets can't tell a shot from the camera being set down. Have the
 planner drop what they name (and use a fly-by whole where they say so), then build (`build`,
 its Python through the MCP), `dump` and stills. Then tell the user, briefly: the segments
-(what's said, length), what was taken out and why, the inserts and punch-ins, the titles and
+(what's said, length), what was taken out and why, the inserts, the titles and
 music, the length; and that the timeline `<name>` is in the Resolve project. **Stop: the
 user finishes it in Resolve.**
 

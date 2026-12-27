@@ -88,6 +88,8 @@ def item_dump(it):
     }
     if props.get("Pan") or props.get("Tilt"):
         d["pan"], d["tilt"] = props.get("Pan"), props.get("Tilt")
+    # Picture and sound of a clip are one linked clip: the tracks of the items linked to this one.
+    d["linked"] = ["%s %d" % tuple(x.GetTrackTypeAndIndex()) for x in (it.GetLinkedItems() or [])]
     m = title_macro(it)
     if m:
         d["text"] = m.GetInput("Input1")

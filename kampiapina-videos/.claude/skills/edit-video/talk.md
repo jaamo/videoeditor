@@ -15,14 +15,14 @@ Learned on `voitelu` (a Lumix on the face, close-ups of the chain) and `reittien
 - **B-roll**: shots of what is talked about, made for the video: the product, the tool, the
   hands doing the thing, the screen. Each file is usually one shot, framed on purpose; use
   its steady middle, not the start and end where the camera is being started or stopped.
-- **Punch-ins**: ×1.24 on the wide talking-head shot. From 4K on full HD a punch-in to
-  1.3–1.4 is still sharp.
+- **No punch-ins** unless the user asks (reference.md, "Joins stay plain cuts"); asked
+  for: ×1.24 on the wide talking-head shot (from 4K on full HD, 1.3–1.4 is still sharp).
 
 ## Inserts
 
 - **By topic**: an insert goes where the words are about what it shows, while it's talked
   about, 2–8 s each; a screen recording as long as the screen is talked about. Talk about an
-  idea with nothing to show stays on the face, with punch-ins over the joins.
+  idea with nothing to show stays on the face, with plain cuts at the joins.
 - **The order**: the b-roll may be shot before or after the talk, in any order; still never
   the same stretch twice. (`check` holds inserts to the files' real times when they have
   them: a b-roll shot for the video after the talk comes in the order it was shot.)

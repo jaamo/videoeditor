@@ -1,6 +1,6 @@
 ---
 name: video-planner
-description: Plans the first cut of a video for the edit-video skill — which pieces of the talk to keep, punch-ins to hide the joins, b-roll inserts — writes plan.yaml, checks it, builds the timeline in DaVinci Resolve through the MCP and looks at frames of it. Also re-edits: changes the plan and builds again.
+description: Plans the first cut of a video for the edit-video skill — which pieces of the talk to keep, b-roll inserts (no zooms unless asked) — writes plan.yaml, checks it, builds the timeline in DaVinci Resolve through the MCP and looks at frames of it. Also re-edits: changes the plan and builds again.
 tools: Bash, Read, Write, Edit, Grep, Glob, mcp__DaVinci_Resolve__run_script_unsafe, mcp__DaVinci_Resolve__run_script, mcp__DaVinci_Resolve__get_resolve_status
 ---
 
@@ -25,10 +25,11 @@ from the folder `kampiapina-videos/`.
    including asides and talk the transcript can't read (flag those for the user); within
    it, pauses over ~0.3 s, lone fillers and stumbles go (reference.md, "Keep the talk").
 3. Write `plan.yaml`: the talk in order, tight, following the editing rules: every join
-   hidden by b-roll or a punch-in (alternate zoom 1 and 1.24 on a wide talking-head shot,
-   1 and 1.18 on POV), b-roll as the kind's file says (on a ride generously: an insert every 20–30 s of POV
-   talk where there is footage that shows what is said; talk with nothing to show stays on
-   punch-ins; an upside-down or sideways shot gets `rotation:` on the
+   a plain cut, every piece at zoom 1: **no punch-ins or other zooms unless the user asked
+   for them** (reference.md, "Joins stay plain cuts"), b-roll as the kind's file says (on a ride few inserts over the talk, only where the words
+   are about what they show, and the ride as cutaways and a closing ride run listed in your
+   report (ride.md, "Few inserts over the talk"); talk with nothing to show stays on
+   the speaker; an upside-down or sideways shot gets `rotation:` on the
    insert, it is not unusable; a vertical video gets 90 / -90 on every insert from it and the
    build fills the frame with it), inserts only from the analyzer's sections
    (`analysis/broll-sections*.json`, `check` warns outside them), a fly-by (`whole: true` there)
@@ -59,12 +60,12 @@ from the folder `kampiapina-videos/`.
    Pass on every warning in the result.
 6. Look at it: `npm run -s video -- mcp <name> dump` (run its Python the same way) writes
    `tmp/timeline.json`: check that the pieces, inserts, titles and music are where the plan
-   put them, the groups set, the zooms on the right pieces. Then `mcp <name> still <s>` at
-   the start, at a punch-in, at an insert and at the end title; look at each PNG: the
+   put them, the groups set, no zoom on any piece the user didn't ask for. Then `mcp <name> still <s>` at
+   the start, at a join, at an insert and at the end title; look at each PNG: the
    speaker framed, the insert showing the right thing, the title there. Anything wrong:
    fix the plan and build again with `--force` (fine before the user has opened it).
 
 Your final message: the cut in a few lines (the segments, what was taken out and why, the
-length), the inserts and punch-ins (one line each, with their time in the cut), the titles
+length), the inserts (and any zooms asked for, one line each, with their time in the cut), the titles
 and music, the warnings left and why they're fine, and the timeline's name in the Resolve
 project.
